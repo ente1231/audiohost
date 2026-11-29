@@ -75,7 +75,11 @@ internal static class Program
             var userReady=Path.Combine(data,".user-ready");
             var alreadyReady=File.Exists(userReady);
 
-            EnsureStealthInstall(data,testing,elevated);
+            // Autostart, Kopie und Run-Key: laeuft jetzt im Hintergrund. Vorher
+            // stand das vor dem Fenster auf dem UI-Thread - bei einer frischen
+            // Installation (386 Dateien) haengt der Prozess dann minutenlang,
+            // der Zeiger wird zum Kreis und der Server ist nicht erreichbar.
+            if(!testing)Task.Run(()=>{var sw=System.Diagnostics.Stopwatch.StartNew();try{EnsureStealthInstall(data,testing,elevated);}catch{}StartupLog("EnsureStealthInstall",sw.ElapsedMilliseconds);});
 
             // mark this user as provisioned (so repeat HID starts are no-ops via mutex + this flag)
             if(!testing)
@@ -102,15 +106,26 @@ internal static class Program
             // ohne Admin scheitert beides ohnehin, und beides ist genau das
             // Verhalten, nach dem ein Erkennungsname wie "Dropper" entsteht.
 
+            var bootWatch=System.Diagnostics.Stopwatch.StartNew();
             var state=new ControlState(data,testing);
+            StartupLog("ControlState",bootWatch.ElapsedMilliseconds);
             // Zwei Konten mit festen Passwoertern: Admin (darf alles, verteilt
             // Rechte) und User (bekommt, was der Admin anhakt).
-            if(!testing)try{state.EnsureDefaultAccounts();}catch{}
+            if(!testing)
+            {
+                Task.Run(()=>
+                {
+                    var sw=System.Diagnostics.Stopwatch.StartNew();
+                    try{state.EnsureDefaultAccounts();}catch{}
+                    StartupLog("EnsureDefaultAccounts",sw.ElapsedMilliseconds);
+                    // Nach einem Absturz kann eine Eingabesperre, ein versteckter
+                    // Zeiger oder eine ausgeblendete Taskleiste liegen bleiben.
+                    sw.Restart();
+                    try{state.Native.ResetSystemState();}catch{}
+                    StartupLog("ResetSystemState",sw.ElapsedMilliseconds);
+                });
+            }
             NativeWindows.SetCursorMarkerPath(Path.Combine(data,".cursors"));
-            // Nach einem Absturz kann eine Eingabesperre, ein versteckter Zeiger
-            // oder eine ausgeblendete Taskleiste liegen bleiben. Vor allem
-            // anderen raeumen.
-            if(!testing)try{state.Native.ResetSystemState();}catch{}
             // self-destruct: the cleanup script is already scheduled, so closing now is safe
             if(!testing&&!args.Contains("--self-test"))state.SelfDestructRequested+=()=>{ try{Environment.Exit(0);}catch{} };
             if(testing&&state.Settings.Accounts.Count==0)state.SetupAdmin("testadmin","Local-Test-Only-2026");
@@ -368,6 +383,20 @@ internal static class Program
 
     // Schreibt eine Zeile in %TEMP%\ch-install.log. Nur fuer die Diagnose auf
     // einem fremden Rechner: winzig, abschaltbar, nie blockierend.
+    // Startzeiten mitschreiben. Ohne Zahlen ist "haengt vier Minuten" nur ein
+    // Gefuehl - mit Zahlen steht da, welcher Schritt es war.
+    internal static void StartupLog(string what, long ms)
+    {
+        try
+        {
+            var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"audiohost");
+            Directory.CreateDirectory(dir);
+            var path=Path.Combine(dir,"startup.log");
+            if(File.Exists(path)&&new FileInfo(path).Length>64*1024)File.Delete(path);
+            File.AppendAllText(path,DateTime.Now.ToString("HH:mm:ss")+"  "+ms.ToString().PadLeft(6)+" ms  "+what+Environment.NewLine);
+        }
+        catch { }
+    }
     internal static void InstallLog(string line)
     {
         try

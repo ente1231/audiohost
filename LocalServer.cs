@@ -66,7 +66,9 @@ internal sealed class LocalServer
     public async Task Start(LanAddress lan,int port,bool testing=false)
     {
         if(app is not null)throw new InvalidOperationException("Server läuft bereits.");
-        var certificate=LocalCertificate.Load(dataPath,lan.Ip);Fingerprint=certificate.GetCertHashString(HashAlgorithmName.SHA256);
+        var certWatch=System.Diagnostics.Stopwatch.StartNew();
+        var certificate=LocalCertificate.Load(dataPath,lan.Ip);
+        Program.StartupLog("certificate",certWatch.ElapsedMilliseconds);certWatch.Restart();Fingerprint=certificate.GetCertHashString(HashAlgorithmName.SHA256);
         var builder=WebApplication.CreateSlimBuilder(new WebApplicationOptions{Args=Array.Empty<string>(),ContentRootPath=AppContext.BaseDirectory});builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k=>{k.Limits.MaxRequestBodySize=8192;k.Limits.MaxConcurrentConnections=32;k.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(10);k.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(30);
             k.Listen(IPAddress.Loopback,port,o=>{o.Protocols=HttpProtocols.Http1;o.UseHttps(certificate);});
@@ -181,7 +183,7 @@ internal sealed class LocalServer
             catch(Exception ex) when(ex is WebSocketException or OperationCanceledException or ObjectDisposedException or JsonException or InvalidOperationException){peer.Close();}
             finally{peer.Close();await sender;await dispatch(()=>state.Detach(peer));peer.Cancel.Dispose();}
         });
-        try{await server.StartAsync();app=server;activeCertificate=certificate;state.Paused=false;}
+        try{await server.StartAsync();Program.StartupLog("kestrel",certWatch.ElapsedMilliseconds);app=server;activeCertificate=certificate;state.Paused=false;}
         catch{await server.DisposeAsync();certificate.Dispose();throw;}
     }
     private async Task<IResult> Extra(HttpContext c,string action,Func<object> get,bool cooldown=true)
