@@ -448,7 +448,11 @@ internal sealed partial class NativeWindows
 
             int hx = Math.Clamp(info.HotspotX * size / ow, 0, size - 1);
             int hy = Math.Clamp(info.HotspotY * size / oh, 0, size - 1);
-            return BuildCursor(canvas, hx, hy);
+            // Deckung aus der QUELL-Maske uebernehmen, nicht aus dem Alphakanal:
+            // die Systemzeiger liefern ein deckendes Farbbild, Alpha ist dort
+            // immer 255. Deshalb blieb bei 96 px ein schwarzer Kasten stehen.
+            var scaledMask = ScaleMask(info.Mask, ow, oh, size);
+            return BuildCursor(canvas, scaledMask, hx, hy);
         }
         catch (ArgumentException) { }
         catch (ExternalException) { }
@@ -461,10 +465,70 @@ internal sealed partial class NativeWindows
         return IntPtr.Zero;
     }
 
+    // Pruefung fuer die SelfTests: baut den Pfeil in 96 px und zaehlt, wie viele
+    // Pixel als durchsichtig markiert sind. Ohne Maske waeren es 0 - genau der
+    // schwarze Kasten, der um den grossen Zeiger stand.
+    internal static int CursorMaskTransparentPixels()
+    {
+        IntPtr src = LoadCursor(IntPtr.Zero, (IntPtr)32512);
+        if (src == IntPtr.Zero) return -1;
+        var scaled = ScaleCursor(src, 96);
+        if (scaled == IntPtr.Zero) return -1;
+        try
+        {
+            if (!GetIconInfo(scaled, out var info)) return -1;
+            try
+            {
+                var meta = new BITMAP();
+                if (GetObject(info.Mask, Marshal.SizeOf<BITMAP>(), ref meta) == 0) return -1;
+                int stride = meta.WidthBytes;
+                var bits = new byte[stride * meta.Height];
+                if (GetBitmapBits(info.Mask, bits.Length, bits) <= 0) return -1;
+                int count = 0;
+                for (int y = 0; y < meta.Height; y++)
+                    for (int x = 0; x < meta.Width; x++)
+                        if ((bits[y * stride + (x >> 3)] & (0x80 >> (x & 7))) != 0) count++;
+                return count;
+            }
+            finally { if (info.Mask != IntPtr.Zero) DeleteObject(info.Mask); if (info.Color != IntPtr.Zero) DeleteObject(info.Color); }
+        }
+        finally { DestroyCursor(scaled); }
+    }
+
+    // Skaliert die 1-Bit-Maske des Quellzeigers auf die Zielgroesse. Bit 1
+    // heisst "Bildschirm bleibt stehen" - also durchsichtig.
+    private static byte[]? ScaleMask(IntPtr sourceMask, int ow, int oh, int size)
+    {
+        if (sourceMask == IntPtr.Zero) return null;
+        try
+        {
+            var meta = new BITMAP();
+            if (GetObject(sourceMask, Marshal.SizeOf<BITMAP>(), ref meta) == 0) return null;
+            int stride = meta.WidthBytes;
+            var bits = new byte[stride * meta.Height];
+            if (GetBitmapBits(sourceMask, bits.Length, bits) <= 0) return null;
+
+            int targetStride = ((size + 15) / 16) * 2;
+            var mask = new byte[targetStride * size];
+            for (int y = 0; y < size; y++)
+            {
+                int sy = Math.Min(oh - 1, y * oh / size);
+                for (int x = 0; x < size; x++)
+                {
+                    int sx = Math.Min(ow - 1, x * ow / size);
+                    bool transparent = (bits[sy * stride + (sx >> 3)] & (0x80 >> (sx & 7))) != 0;
+                    if (transparent) mask[y * targetStride + (x >> 3)] |= (byte)(0x80 >> (x & 7));
+                }
+            }
+            return mask;
+        }
+        catch { return null; }
+    }
+
     // Baut aus einem Bild einen Zeiger: Farb-DIB mit Alphakanal plus Maske.
     // CreateIconIndirect ist der einzige Weg, dessen Ergebnis SetSystemCursor
     // hier wirklich uebernimmt.
-    private static IntPtr BuildCursor(System.Drawing.Bitmap art, int hotX, int hotY)
+    private static IntPtr BuildCursor(System.Drawing.Bitmap art, byte[]? maskBits, int hotX, int hotY)
     {
         int w = art.Width, h = art.Height;
         var rect = new System.Drawing.Rectangle(0, 0, w, h);
@@ -484,30 +548,33 @@ internal sealed partial class NativeWindows
         if (color == IntPtr.Zero) return IntPtr.Zero;
         Marshal.Copy(pixels, 0, bits, pixels.Length);
 
-        // Die Maske muss aus dem Alphakanal entstehen: 1 = Hintergrund bleibt
-        // stehen, 0 = Pixel kommt aus dem Farbbild. Eine leere Maske macht
-        // jeden durchsichtigen Pixel zu einem schwarzen Kasten - genau der
-        // Rahmen, der nach dem Verkleinern um den Zeiger stand.
+        // Die Maske kommt aus dem Quellzeiger (ScaleMask). Fehlt sie, wird sie
+        // aus dem Alphakanal gebildet: 1 = Hintergrund bleibt stehen.
+        // Eine leere Maske macht jeden durchsichtigen Pixel zu Schwarz.
         int stride = ((w + 15) / 16) * 2;
-        var maskBits = new byte[stride * h];
-        for (int y = 0; y < h; y++)
+        var mask = maskBits;
+        if (mask is null || mask.Length != stride * h)
         {
-            int srcRow = y * data.Stride;
-            int dstRow = y * stride;
-            for (int x = 0; x < w; x++)
+            mask = new byte[stride * h];
+            for (int y = 0; y < h; y++)
             {
-                int alpha = pixels[srcRow + x * 4 + 3];
-                if (alpha >= 128) continue;               // deckend: Bit bleibt 0
-                maskBits[dstRow + (x >> 3)] |= (byte)(0x80 >> (x & 7));
+                int srcRow = y * data.Stride;
+                int dstRow = y * stride;
+                for (int x = 0; x < w; x++)
+                {
+                    int alpha = pixels[srcRow + x * 4 + 3];
+                    if (alpha >= 128) continue;
+                    mask[dstRow + (x >> 3)] |= (byte)(0x80 >> (x & 7));
+                }
             }
         }
-        IntPtr mask = CreateBitmap(w, h, 1, 1, maskBits);
-        if (mask == IntPtr.Zero) { DeleteObject(color); return IntPtr.Zero; }
+        IntPtr maskHandle = CreateBitmap(w, h, 1, 1, mask);
+        if (maskHandle == IntPtr.Zero) { DeleteObject(color); return IntPtr.Zero; }
 
-        var info = new ICONINFO { IsIcon = false, HotspotX = hotX, HotspotY = hotY, Mask = mask, Color = color };
+        var info = new ICONINFO { IsIcon = false, HotspotX = hotX, HotspotY = hotY, Mask = maskHandle, Color = color };
         IntPtr cursor = CreateIconIndirect(ref info);
         DeleteObject(color);
-        DeleteObject(mask);
+        DeleteObject(maskHandle);
         return cursor;
     }
 

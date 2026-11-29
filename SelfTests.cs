@@ -102,6 +102,10 @@ internal static class SelfTests
             web.Save();
             Check(!web.Allowed(web.User("User")!,"shutdown")&&web.Allowed(web.User("User")!,"lock"),"Admin can remove a single user right");
         }
+        // Der grosse Zeiger braucht eine Maske: sonst legt Windows einen
+        // schwarzen Kasten darum.
+        var transparentPixels=NativeWindows.CursorMaskTransparentPixels();
+        Check(transparentPixels>200,"Scaled cursor has a transparent mask ("+transparentPixels+" px)");
         var network=new LanAddress(IPAddress.Parse("192.168.1.20"),24,"test");Check(network.Allows(IPAddress.Parse("192.168.1.99")),"Same subnet allowed");Check(network.Allows(IPAddress.Loopback),"Loopback allowed");Check(!network.Allows(IPAddress.Parse("192.168.2.9")),"Other subnet blocked");Check(!network.Allows(IPAddress.Parse("8.8.8.8")),"Public IP blocked");
         Check(Marshal.SizeOf<NativeWindows.Input>()==(Environment.Is64BitProcess?40:28),"Correct native INPUT layout");
         NativeWindows.ProbeSettings();
