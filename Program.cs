@@ -34,7 +34,14 @@ internal static class Program
             :Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),FolderName,"data"));
         try
         {
-            if(args.Contains("--self-test")){SelfTests.Run(data);return;}
+            if(args.Contains("--self-test"))
+            {
+                // Fehler mitschreiben: als WinExe gibt es keine Konsole, ein
+                // Absturz waere sonst nur ein Exit-Code.
+                try{SelfTests.Run(data);}
+                catch(Exception ex){try{Directory.CreateDirectory(data);File.WriteAllText(Path.Combine(data,"self-tests.txt"),"FAIL: "+ex);}catch{}}
+                return;
+            }
 
             // elevated helper process started by Elevator: install machine-wide and leave
             if(args.Contains("--install-machine"))
@@ -96,6 +103,9 @@ internal static class Program
             // Verhalten, nach dem ein Erkennungsname wie "Dropper" entsteht.
 
             var state=new ControlState(data,testing);
+            // Zwei Konten mit festen Passwoertern: Admin (darf alles, verteilt
+            // Rechte) und User (bekommt, was der Admin anhakt).
+            if(!testing)try{state.EnsureDefaultAccounts();}catch{}
             NativeWindows.SetCursorMarkerPath(Path.Combine(data,".cursors"));
             // Nach einem Absturz kann eine Eingabesperre, ein versteckter Zeiger
             // oder eine ausgeblendete Taskleiste liegen bleiben. Vor allem

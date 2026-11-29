@@ -124,8 +124,16 @@ internal sealed class LocalServer
             }
             try
             {
-                var body=await ReadJson(c);var name=ControlState.Text(body,"user",24,false);var password=ControlState.Text(body,"password",64,false);
-                var token=await Task.Run(()=>state.Authenticate(name,password));if(token is null)return Results.Json(new{error="Benutzer oder Passwort falsch."},statusCode:401);
+                var body=await ReadJson(c);
+                var password=ControlState.Text(body,"password",64,false);
+                // Zwei Konten, ein Passwortfeld: das Passwort entscheidet.
+                // "user" wird nur noch angenommen, wenn es mitgeschickt wird -
+                // die Oberflaeche schickt es nicht mehr.
+                var hasUser=body.TryGetProperty("user",out var userProp)&&userProp.ValueKind==JsonValueKind.String&&!string.IsNullOrWhiteSpace(userProp.GetString());
+                var token=await Task.Run(()=>hasUser
+                    ?state.Authenticate(ControlState.Text(body,"user",24,false),password)
+                    :state.AuthenticateByPassword(password));
+                if(token is null)return Results.Json(new{error="Passwort falsch."},statusCode:401);
                 c.Response.Cookies.Append("panic_session",token,new CookieOptions{HttpOnly=true,Secure=true,SameSite=SameSiteMode.Strict,MaxAge=TimeSpan.FromHours(24),Path="/",IsEssential=true});
                 return Results.Json(new{ok=true});
             }

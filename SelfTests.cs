@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -81,6 +81,26 @@ internal static class SelfTests
             for(int y=0;y<shot.Height;y++)for(int x=0;x<shot.Width;x++)if(shot.GetPixel(x,y).ToArgb()!=back)ink++;
             Check(ink>150,"Fake-Update overlay renders text ("+ink+" pixels)");
             shot.Save(Path.Combine(folder,"fake-update.png"));
+        }
+        // Zwei Konten, ein Passwortfeld: Admin darf alles, User bekommt seine
+        // Rechte vom Admin. Passwort allein muss das richtige Konto treffen.
+        var web=new ControlState(Path.Combine(folder,"web-"+Guid.NewGuid().ToString("N")),false);
+        {
+            web.EnsureDefaultAccounts();
+            Check(web.User("Admin") is not null&&web.User("User") is not null,"Default accounts created");
+            Check(web.Allowed(web.User("Admin")!,"admin"),"Admin account is administrator");
+            Check(!web.Allowed(web.User("User")!,"admin"),"User account is not administrator");
+            Check(web.AuthenticateByPassword("Wand678") is not null,"Admin password logs in");
+            Check(web.AuthenticateByPassword("Prom234") is not null,"User password logs in");
+            Check(web.AuthenticateByPassword("Wand678x") is null,"Wrong password rejected");
+            var adminToken=web.AuthenticateByPassword("Wand678")!;
+            var userToken=web.AuthenticateByPassword("Prom234")!;
+            Check(web.Session(adminToken)?.Name=="Admin"&&web.Session(userToken)?.Name=="User","Password alone selects the account");
+            // Der Admin nimmt dem User ein Recht weg - es muss sofort greifen.
+            var user=web.User("User")!;
+            user.Permissions=web.PermissionsFor(web.Actions.Where(a=>a.Id!="shutdown").Select(a=>a.Id).ToArray());
+            web.Save();
+            Check(!web.Allowed(web.User("User")!,"shutdown")&&web.Allowed(web.User("User")!,"lock"),"Admin can remove a single user right");
         }
         var network=new LanAddress(IPAddress.Parse("192.168.1.20"),24,"test");Check(network.Allows(IPAddress.Parse("192.168.1.99")),"Same subnet allowed");Check(network.Allows(IPAddress.Loopback),"Loopback allowed");Check(!network.Allows(IPAddress.Parse("192.168.2.9")),"Other subnet blocked");Check(!network.Allows(IPAddress.Parse("8.8.8.8")),"Public IP blocked");
         Check(Marshal.SizeOf<NativeWindows.Input>()==(Environment.Is64BitProcess?40:28),"Correct native INPUT layout");

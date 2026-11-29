@@ -105,10 +105,11 @@ var loginBtn=document.getElementById('login-btn');
 function loginError(msg){ document.getElementById('login-err').textContent=msg; loginBtn.textContent='Anmelden'; loginBtn.disabled=false; }
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Panic-Control':'1'},body:JSON.stringify(body)});let d=await r.json();if(!r.ok)throw Error(d.error||'Anfrage fehlgeschlagen');return d;}
 async function doLogin(){
- const u=document.getElementById('login-user').value.trim(),p=document.getElementById('login-pass').value;
- if(!u||!p){loginError('Benutzer und Passwort eingeben');return;}
+ const p=document.getElementById('login-pass').value;
+ if(!p){loginError('Passwort eingeben');return;}
  loginBtn.disabled=true;loginBtn.textContent='Prüfe …';
- try{await api('/api/login',{user:u,password:p});document.getElementById('login-pass').value='';if(ws)ws.close();}
+ // Nur das Passwort geht raus: das Konto ergibt sich daraus.
+ try{await api('/api/login',{password:p});document.getElementById('login-pass').value='';if(ws)ws.close();}
  catch(e){loginError(e.message);}
 }
 loginBtn.addEventListener('click', doLogin);
