@@ -387,6 +387,17 @@ internal sealed partial class NativeWindows
         // Aufruf den schon vergroesserten Zeiger und die Kanten fressen sich auf.
         SpiPtr(0x0057, 0, IntPtr.Zero, 0x01 | 0x02);
 
+        // "Normal" heisst: gar nicht selbst bauen. SetSystemCursor mit einer
+        // nachgebauten 32-px-Kopie liess einen schwarzen Rand stehen - der
+        // Systemzeiger aus der Registry ist an dieser Stelle einfach richtig.
+        if (size <= 32)
+        {
+            CursorStateDirty = false;
+            restore.Remove("cursorSize");
+            if (cursorHidden) HideCursors();
+            return;
+        }
+
         int done = 0;
         foreach (uint id in CursorIds)
         {
@@ -450,9 +461,9 @@ internal sealed partial class NativeWindows
         return IntPtr.Zero;
     }
 
-    // Baut aus einem Bild einen Zeiger: Farb-DIB mit Alphakanal plus leere
-    // Maske. CreateIconIndirect ist der einzige Weg, dessen Ergebnis
-    // SetSystemCursor hier wirklich uebernimmt.
+    // Baut aus einem Bild einen Zeiger: Farb-DIB mit Alphakanal plus Maske.
+    // CreateIconIndirect ist der einzige Weg, dessen Ergebnis SetSystemCursor
+    // hier wirklich uebernimmt.
     private static IntPtr BuildCursor(System.Drawing.Bitmap art, int hotX, int hotY)
     {
         int w = art.Width, h = art.Height;
@@ -473,10 +484,24 @@ internal sealed partial class NativeWindows
         if (color == IntPtr.Zero) return IntPtr.Zero;
         Marshal.Copy(pixels, 0, bits, pixels.Length);
 
-        // Leere Maske: jeder Pixel kommt aus dem Farbbild. Ohne diesen Schritt
-        // legt Windows ein schwarzes Rechteck unter den Zeiger.
+        // Die Maske muss aus dem Alphakanal entstehen: 1 = Hintergrund bleibt
+        // stehen, 0 = Pixel kommt aus dem Farbbild. Eine leere Maske macht
+        // jeden durchsichtigen Pixel zu einem schwarzen Kasten - genau der
+        // Rahmen, der nach dem Verkleinern um den Zeiger stand.
         int stride = ((w + 15) / 16) * 2;
-        IntPtr mask = CreateBitmap(w, h, 1, 1, new byte[stride * h]);
+        var maskBits = new byte[stride * h];
+        for (int y = 0; y < h; y++)
+        {
+            int srcRow = y * data.Stride;
+            int dstRow = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                int alpha = pixels[srcRow + x * 4 + 3];
+                if (alpha >= 128) continue;               // deckend: Bit bleibt 0
+                maskBits[dstRow + (x >> 3)] |= (byte)(0x80 >> (x & 7));
+            }
+        }
+        IntPtr mask = CreateBitmap(w, h, 1, 1, maskBits);
         if (mask == IntPtr.Zero) { DeleteObject(color); return IntPtr.Zero; }
 
         var info = new ICONINFO { IsIcon = false, HotspotX = hotX, HotspotY = hotY, Mask = mask, Color = color };
