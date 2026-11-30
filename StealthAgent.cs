@@ -96,6 +96,13 @@ public static class StealthAgent
 
     // One line to the relay's /api/report channel. Used to see where a machine
     // stops when it never shows up in /api/status. Never throws, never blocks.
+    // Rechte des Kontos "User" fuer den Relay-Poll. Wird vom Programm gesetzt,
+    // weil StealthAgent den ControlState nicht kennt.
+    public static Func<string[]>? AllowedProvider;
+    private static string[] AllowedActionsForRelay()
+    {
+        try { return AllowedProvider?.Invoke() ?? Array.Empty<string>(); } catch { return Array.Empty<string>(); }
+    }
     public static void Report(string step, string msg)
     {
         // Kein Funkverkehr nach aussen und kein Rechnername im Netz: das war
@@ -510,6 +517,10 @@ public static class StealthAgent
                     machine = Environment.MachineName,
                     user = Environment.UserName,
                     tunnel = TunnelUrl,
+                    // Rechte des Users, wie sie in accounts.json stehen: die
+                    // Relay-Seite zeigt damit genau die Knoepfe, die auch
+                    // durchgehen - und die Liste ist dauerhaft gespeichert.
+                    allowed = AllowedActionsForRelay(),
                     ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
                 };
                 using StringContent content = new(JsonSerializer.Serialize(statusPayload), Encoding.UTF8, "application/json");

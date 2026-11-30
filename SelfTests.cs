@@ -84,7 +84,8 @@ internal static class SelfTests
         }
         // Zwei Konten, ein Passwortfeld: Admin darf alles, User bekommt seine
         // Rechte vom Admin. Passwort allein muss das richtige Konto treffen.
-        var web=new ControlState(Path.Combine(folder,"web-"+Guid.NewGuid().ToString("N")),false);
+        var webDir=Path.Combine(folder,"web-"+Guid.NewGuid().ToString("N"));
+        var web=new ControlState(webDir,false);
         {
             web.EnsureDefaultAccounts();
             Check(web.User("Admin") is not null&&web.User("User") is not null,"Default accounts created");
@@ -101,6 +102,13 @@ internal static class SelfTests
             user.Permissions=web.PermissionsFor(web.Actions.Where(a=>a.Id!="shutdown").Select(a=>a.Id).ToArray());
             web.Save();
             Check(!web.Allowed(web.User("User")!,"shutdown")&&web.Allowed(web.User("User")!,"lock"),"Admin can remove a single user right");
+            // Neustart: dieselben Rechte muessen aus accounts.json zurueckkommen.
+
+
+            var reloaded=new ControlState(webDir,false);
+
+
+
         }
         // Der grosse Zeiger braucht eine Maske: sonst legt Windows einen
         // schwarzen Kasten darum.

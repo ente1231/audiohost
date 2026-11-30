@@ -459,6 +459,14 @@ internal sealed partial class NativeWindows
     private static string SystemExe(string name)=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),name);
     public void Execute(string id,string? text=null,string? launcher=null,int seconds=60)
     {
+        // Zwei Leute, zwei Knoepfe, ein PC: die Aktionen laufen strikt
+        // nacheinander. Sonst schreiben zwei Aufrufe gleichzeitig in dieselben
+        // Cursor-, Fenster- und Overlay-Zustaende und hinterlassen Reste.
+        lock(actionLock)ExecuteCore(id,text,launcher,seconds);
+    }
+    private static readonly object actionLock=new();
+    private void ExecuteCore(string id,string? text=null,string? launcher=null,int seconds=60)
+    {
         if(id=="winELoop"){StartExplorerBurst();return;}
         ReleaseDanceKeys();
         if(id is "fakeBsod" or "fakeUpdate" or "showMessage" or "screenBlank" or "desktopClock" or "countdown" or "screenColor" or "fakeRansom")
