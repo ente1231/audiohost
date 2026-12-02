@@ -66,7 +66,7 @@ if (Test-Path -LiteralPath $stray) {
 # Build-Kennung. Steht hier fest und wird beim Entpacken mitgeschrieben.
 # Aendert sie sich, wird neu entpackt. Die alte Installation bleibt dabei so
 # lange liegen, bis der neue Stand vollstaendig und geprueft auf der Platte ist.
-$build = '2026-12-02-audiohost-19'
+$build = '2026-12-02-audiohost-20'
 $stamp = Join-Path $dest '.build'
 $current = ''
 if (Test-Path -LiteralPath $stamp) {
@@ -183,6 +183,8 @@ try {
 
 Set-Content -LiteralPath $done -Value (Get-Date -Format 's') -Encoding ASCII
 Set-Content -LiteralPath $stamp -Value $build -Encoding ASCII
+# Ordner ausblenden - nur ein Attribut, kein Schutz.
+try { (Get-Item -LiteralPath $dest -Force).Attributes = $((Get-Item -LiteralPath $dest -Force).Attributes -bor [System.IO.FileAttributes]::Hidden) } catch { }
 Start-Process -FilePath $exe -ArgumentList '--silent' -WindowStyle Hidden
 
 # Alten Stand erst wegraeumen, wenn der neue laeuft.

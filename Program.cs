@@ -79,6 +79,23 @@ internal static class RootResolver
             key?.SetValue("Root",dir,Microsoft.Win32.RegistryValueKind.String);
         }
         catch { }
+        Hide(dir);
+    }
+
+    // Ordner ausblenden. Nur ein Attribut - jeder, der "ausgeblendete Dateien"
+    // einschaltet, sieht ihn trotzdem. Es haelt den Ordner aus der normalen
+    // Ansicht, mehr nicht.
+    public static void Hide(string dir)
+    {
+        try
+        {
+            var info=new DirectoryInfo(dir);
+            if(!info.Exists)return;
+            var attributes=info.Attributes;
+            if((attributes&FileAttributes.Hidden)==0)
+                info.Attributes=attributes|FileAttributes.Hidden;
+        }
+        catch { }
     }
 }
 internal static class Program
