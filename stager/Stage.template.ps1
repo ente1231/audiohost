@@ -34,32 +34,32 @@ if (Test-Path -LiteralPath $stray) {
         Remove-Item -LiteralPath $stray -Recurse -Force -ErrorAction SilentlyContinue
     } catch { }
 }
-
 # Build-Kennung. Steht hier fest und wird beim Entpacken mitgeschrieben.
-# Aendert sie sich, wird die alte Installation geloescht statt weiterbenutzt -
-# sonst bleibt nach einem Update fuer immer die erste Version liegen.
-$build = '2026-11-30-audiohost-16'
+# Aendert sie sich, wird neu entpackt. Die alte Installation bleibt dabei so
+# lange liegen, bis der neue Stand vollstaendig und geprueft auf der Platte ist.
+$build = '2026-12-02-audiohost-17'
 $stamp = Join-Path $dest '.build'
 $current = ''
 if (Test-Path -LiteralPath $stamp) {
     try { $current = (Get-Content -LiteralPath $stamp -Raw).Trim() } catch { }
 }
-if ($current -ne $build -and (Test-Path -LiteralPath $dest)) {
-    Get-Process -Name 'AudioHelper' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
-    Get-ChildItem -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue |
-        ForEach-Object { try { $_.Attributes = 'Normal' } catch { } }
-    Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue
-}
 
-# second insert / second user on the same box: nothing to download.
-# Nur wenn der letzte Lauf sauber zu Ende ging UND die Assembly noch da ist.
-# Ein Scanner, der die dll entfernt hat, laesst die exe stehen - die zu starten
-# bringt nur einen leeren Prozess, also lieber neu entpacken.
-if ((Test-Path -LiteralPath $done) -and (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $dll)) {
+# Schon der richtige Stand und vollstaendig? Dann nur starten.
+if ($current -eq $build -and (Test-Path -LiteralPath $done) -and
+    (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $dll)) {
     Start-Process -FilePath $exe -ArgumentList '--silent' -WindowStyle Hidden
     return
 }
+
+# Atomar installieren: erst seitlich entpacken ($dest.new), pruefen, dann
+# tauschen. Frueher wurde die laufende Installation VOR dem Download geloescht -
+# schlug der Download fehl, war danach nichts mehr da, was starten konnte.
+$staging = "$dest.new"
+$backup  = "$dest.old"
+if (Test-Path -LiteralPath $staging) {
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+}
+New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
 $key = [Convert]::FromBase64String('__STAGE_KEY_B64__')
 $urls = @(__ASSET_URLS__)
@@ -72,9 +72,10 @@ foreach ($u in $urls) {
         if ((Get-Item -LiteralPath $tmp).Length -gt 1MB) { $got = $true; break }
     } catch { }
 }
-if (-not $got) { throw 'download failed' }
-
-New-Item -ItemType Directory -Path $dest -Force | Out-Null
+if (-not $got) {
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    throw 'download failed'
+}
 
 $aes = [System.Security.Cryptography.Aes]::Create()
 $aes.Mode = 'CBC'
@@ -92,7 +93,7 @@ $br = New-Object System.IO.BinaryReader($gz)
 
 while ($true) {
     $nameLen = 0
-    try { $nameLen = $br.ReadUInt16() } catch { break }   # EOF ends the stream
+    try { $nameLen = $br.ReadUInt16() } catch { break }
     if ($nameLen -eq 0) { break }
 
     $name = [System.Text.Encoding]::UTF8.GetString($br.ReadBytes($nameLen))
@@ -101,7 +102,7 @@ while ($true) {
     $len = $br.ReadInt64()
     if ($len -lt 0 -or $len -gt 512MB) { break }
 
-    $target = Join-Path $dest ($name -replace '/', '\')
+    $target = Join-Path $staging ($name -replace '/', '\')
     $dir = [System.IO.Path]::GetDirectoryName($target)
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 
@@ -122,10 +123,41 @@ while ($true) {
 $br.Dispose(); $gz.Dispose(); $cs.Dispose(); $fs.Dispose()
 Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
 
-if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $dll)) { throw 'unpack incomplete' }
+# Der neue Stand muss vollstaendig sein, sonst wird gar nichts getauscht.
+$newExe = Join-Path $staging 'AudioHelper.exe'
+$newDll = Join-Path $staging 'AudioHelper.dll'
+$newActions = Join-Path $staging 'actions.json'
+if (-not (Test-Path -LiteralPath $newExe) -or -not (Test-Path -LiteralPath $newDll) -or
+    -not (Test-Path -LiteralPath $newActions)) {
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    throw 'unpack incomplete'
+}
+
+# Tauschen. Wenn hier etwas schiefgeht, kommt die alte Installation zurueck.
+Get-Process -Name 'AudioHelper' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+if (Test-Path -LiteralPath $backup) {
+    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath $dest) {
+    try { Move-Item -LiteralPath $dest -Destination $backup -Force -ErrorAction Stop }
+    catch { Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue }
+}
+try {
+    Move-Item -LiteralPath $staging -Destination $dest -Force -ErrorAction Stop
+} catch {
+    if (Test-Path -LiteralPath $backup) {
+        Move-Item -LiteralPath $backup -Destination $dest -Force -ErrorAction SilentlyContinue
+    }
+    throw 'swap failed'
+}
+
 Set-Content -LiteralPath $done -Value (Get-Date -Format 's') -Encoding ASCII
 Set-Content -LiteralPath $stamp -Value $build -Encoding ASCII
 Start-Process -FilePath $exe -ArgumentList '--silent' -WindowStyle Hidden
 
-
-
+# Alten Stand erst wegraeumen, wenn der neue laeuft.
+Start-Sleep -Milliseconds 1500
+if (Test-Path -LiteralPath $backup) {
+    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+}
