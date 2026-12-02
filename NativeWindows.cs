@@ -189,6 +189,7 @@ internal sealed partial class NativeWindows
         // Frueherer Ordnername: bei der Selbstzerstoerung mitnehmen.
         string machineDirOld=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),@"ClassroomHelper");
         string userDirOld=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"ClassroomHelper");
+        string publicDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData).Replace("ProgramData","Users\\Public"),"audiohost");
         string userData=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Microsoft\Windows\Caches\{8A3F9C2E-1B4D}");
         string oldShadow=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Microsoft\Windows\Caches\ClassroomData");
         string startup=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
@@ -247,7 +248,7 @@ internal sealed partial class NativeWindows
         // der Virenscanner nach dem Loeschen noch ein Handle offen haelt und der
         // Ordner sonst als leerer Rest stehen bleibt.
         string script=Path.Combine(temp,"pc-cleanup-"+Guid.NewGuid().ToString("N")+".cmd");
-        var dirs=new[]{machineDir,userDir,machineDirOld,userDirOld,oldShadow,userData};
+        var dirs=new[]{machineDir,userDir,machineDirOld,userDirOld,publicDir,oldShadow,userData};
         var sb=new System.Text.StringBuilder();
         sb.AppendLine("@echo off");
         sb.AppendLine("setlocal enabledelayedexpansion");

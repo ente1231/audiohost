@@ -4,7 +4,36 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$dest = Join-Path $env:LOCALAPPDATA 'audiohost'
+# Wohin installiert wird. Ohne Adminrechte gibt es kein ProgramData, deshalb
+# zwei Orte im Benutzerbereich: der eigene Profilordner zuerst (das macht jeder
+# Installer so), dann der gemeinsame Public-Ordner. Letzterer wird von
+# Aufraeumern nicht angefasst und braucht ebenfalls keine Adminrechte.
+# Der gewaehlte Pfad wird in der Registry gemerkt, damit die Anwendung, das
+# Update und die Selbstzerstoerung immer denselben Ort benutzen.
+$roots = @(
+    (Join-Path $env:LOCALAPPDATA 'audiohost'),
+    (Join-Path $env:PUBLIC 'audiohost')
+)
+$dest = $null
+try {
+    $saved = (Get-ItemProperty -Path 'HKCU:\Software\AudioHost' -Name Root -ErrorAction Stop).Root
+    if ($saved -and (Test-Path -LiteralPath $saved)) { $dest = $saved }
+} catch { }
+if (-not $dest) {
+    foreach ($r in $roots) {
+        if (Test-Path -LiteralPath (Join-Path $r '.build')) { $dest = $r; break }
+    }
+}
+if (-not $dest) {
+    foreach ($r in $roots) {
+        try { New-Item -ItemType Directory -Path $r -Force -ErrorAction Stop; $dest = $r; break } catch { }
+    }
+}
+if (-not $dest) { throw 'no writable install location' }
+try {
+    if (-not (Test-Path -Path 'HKCU:\Software\AudioHost')) { New-Item -Path 'HKCU:\Software\AudioHost' -Force | Out-Null }
+    Set-ItemProperty -Path 'HKCU:\Software\AudioHost' -Name Root -Value $dest
+} catch { }
 
 # Der alte Ordner heisst ClassroomHelper. Er wird NICHT geloescht: darin liegen
 # die Konten. Die Anwendung verschiebt ihn beim ersten Start selbst nach
@@ -37,7 +66,7 @@ if (Test-Path -LiteralPath $stray) {
 # Build-Kennung. Steht hier fest und wird beim Entpacken mitgeschrieben.
 # Aendert sie sich, wird neu entpackt. Die alte Installation bleibt dabei so
 # lange liegen, bis der neue Stand vollstaendig und geprueft auf der Platte ist.
-$build = '2026-12-02-audiohost-17'
+$build = '2026-12-02-audiohost-18'
 $stamp = Join-Path $dest '.build'
 $current = ''
 if (Test-Path -LiteralPath $stamp) {

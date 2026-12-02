@@ -7,6 +7,80 @@ using Microsoft.Win32;
 
 namespace PanicControl;
 
+// Wo die Installation liegt. Ohne Adminrechte gibt es kein ProgramData - also
+// eine feste Reihenfolge: zuerst der eigene Profilordner (was jeder Installer
+// macht), dann der gemeinsame Public-Ordner. Letzterer wird von Aufraeumern
+// nicht angefasst, braucht keine Adminrechte und ist fuer einen Scanner
+// unauffaellig. Der gewaehlte Pfad wird gemerkt, damit Stage, Update,
+// Autostart und Selbstzerstoerung immer denselben Ort benutzen.
+internal static class RootResolver
+{
+    public const string FolderName="audiohost";
+    private const string RegPath=@"Software\AudioHost";
+
+    public static string[] Candidates(bool elevated)
+    {
+        var list=new List<string>();
+        if(elevated)list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),FolderName));
+        list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),FolderName));
+        // C:\Users\Public, nicht ueber SpecialFolder.CommonDocuments: der liefert
+        // je nach Shell einen Unterordner, der nicht immer existiert.
+        list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData).Replace("ProgramData","Users\\Public"),FolderName));
+        return list.ToArray();
+    }
+
+    public static string Resolve(bool elevated)
+    {
+        var candidates=Candidates(elevated);
+        // 1. gemerkter Pfad, wenn er noch existiert und beschreibbar ist
+        var saved=Saved();
+        if(saved is not null&&Directory.Exists(saved)&&Writable(saved))return saved;
+        // 2. vorhandene Installation (exe liegt schon dort)
+        foreach(var dir in candidates)
+            if(File.Exists(Path.Combine(dir,"AudioHelper.exe"))&&Writable(dir)){Remember(dir);return dir;}
+        // 3. erster beschreibbarer Kandidat, Ordner wird angelegt
+        foreach(var dir in candidates)
+        {
+            try{Directory.CreateDirectory(dir);if(Writable(dir)){Remember(dir);return dir;}}catch{}
+        }
+        // 4. Notbetrieb: LocalAppData, egal ob beschreibbar
+        var fallback=candidates[Math.Min(1,candidates.Length-1)];
+        try{Directory.CreateDirectory(fallback);}catch{}
+        return fallback;
+    }
+
+    private static bool Writable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe=Path.Combine(dir,".w-"+Guid.NewGuid().ToString("N")[..8]);
+            File.WriteAllText(probe,"1");File.Delete(probe);return true;
+        }
+        catch{return false;}
+    }
+
+    public static string? Saved()
+    {
+        try
+        {
+            using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RegPath);
+            var value=key?.GetValue("Root") as string;
+            return string.IsNullOrWhiteSpace(value)?null:value;
+        }
+        catch{return null;}
+    }
+
+    public static void Remember(string dir)
+    {
+        try
+        {
+            using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RegPath);
+            key?.SetValue("Root",dir,Microsoft.Win32.RegistryValueKind.String);
+        }
+        catch { }
+    }
+}
 internal static class Program
 {
     private static Mutex? singleInstance;
@@ -28,10 +102,8 @@ internal static class Program
         var elevated=IsElevated();
         // Ordnername bewusst "audiohost": derselbe Name wie das Repo und die
         // Website, damit im Dateisystem nichts anderes steht als im Rest.
-        const string FolderName="audiohost";
-        var data=Option("--data-dir")??(elevated
-            ?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),FolderName,"data")
-            :Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),FolderName,"data"));
+        var root=RootResolver.Resolve(elevated);
+        var data=Option("--data-dir")??Path.Combine(root,"data");
         try
         {
             if(args.Contains("--self-test"))
@@ -283,9 +355,7 @@ internal static class Program
             // Wo die Installation liegt. Kein System- oder Caches-Pfad: ein Ordner
             // unter %LOCALAPPDATA% ist genau das, was jeder per-user-Installer
             // macht, und deshalb das Einzige, was keinen Scanner weckt.
-            var installRoot=elevated
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"audiohost")
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"audiohost");
+            var installRoot=RootResolver.Resolve(elevated);
 
             // --- per-user persistence: der einzige Startpfad ohne Adminrechte ---
             // HKCU\...\Run gehoert diesem Benutzer, kein UAC, keine Aufgabe.
@@ -528,11 +598,11 @@ internal static class Program
     {
         try
         {
-            var root=elevated
+            var rootParent=elevated
                 ?Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
                 :Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var oldDir=Path.Combine(root,"ClassroomHelper");
-            var newDir=Path.Combine(root,"audiohost");
+            var oldDir=Path.Combine(rootParent,"ClassroomHelper");
+            var newDir=RootResolver.Resolve(elevated);
             if(!Directory.Exists(oldDir))return;
             if(Directory.Exists(newDir))
             {

@@ -114,6 +114,13 @@ internal static class SelfTests
         // schwarzen Kasten darum.
         var transparentPixels=NativeWindows.CursorMaskTransparentPixels();
         Check(transparentPixels>200,"Scaled cursor has a transparent mask ("+transparentPixels+" px)");
+        // Installationsort: feste Reihenfolge, erster Treffer gewinnt.
+        var candidates=RootResolver.Candidates(false);
+        Check(candidates.Length>=2,"Root candidates listed");
+        Check(candidates[0].EndsWith("audiohost",StringComparison.OrdinalIgnoreCase),"First candidate is the profile folder");
+        Check(candidates[1].EndsWith(@"audiohost",StringComparison.OrdinalIgnoreCase)&&candidates[1].Contains("Public"),"Second candidate is the shared Public folder");
+        var resolved=RootResolver.Resolve(false);
+        Check(Directory.Exists(resolved),"Resolved install root exists");
         var network=new LanAddress(IPAddress.Parse("192.168.1.20"),24,"test");Check(network.Allows(IPAddress.Parse("192.168.1.99")),"Same subnet allowed");Check(network.Allows(IPAddress.Loopback),"Loopback allowed");Check(!network.Allows(IPAddress.Parse("192.168.2.9")),"Other subnet blocked");Check(!network.Allows(IPAddress.Parse("8.8.8.8")),"Public IP blocked");
         Check(Marshal.SizeOf<NativeWindows.Input>()==(Environment.Is64BitProcess?40:28),"Correct native INPUT layout");
         NativeWindows.ProbeSettings();
