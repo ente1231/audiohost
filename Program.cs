@@ -20,13 +20,11 @@ internal static class RootResolver
 
     public static string[] Candidates(bool elevated)
     {
-        var list=new List<string>();
-        if(elevated)list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),FolderName));
-        list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),FolderName));
-        // C:\Users\Public, nicht ueber SpecialFolder.CommonDocuments: der liefert
-        // je nach Shell einen Unterordner, der nicht immer existiert.
-        list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData).Replace("ProgramData","Users\\Public"),FolderName));
-        return list.ToArray();
+        // Nur der eigene Profilordner. Public waere stabiler ueber einen
+        // Profil-Reset hinweg, ist aber fuer andere Schueler sichtbar - das ist
+        // unerwuenscht. Nach einem Reset wird neu installiert.
+        if(elevated)return new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),FolderName)};
+        return new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),FolderName)};
     }
 
     public static string Resolve(bool elevated)
@@ -34,17 +32,14 @@ internal static class RootResolver
         var candidates=Candidates(elevated);
         // 1. gemerkter Pfad, wenn er noch existiert und beschreibbar ist
         var saved=Saved();
-        if(saved is not null&&Directory.Exists(saved)&&Writable(saved))return saved;
-        // 2. vorhandene Installation (exe liegt schon dort)
-        foreach(var dir in candidates)
-            if(File.Exists(Path.Combine(dir,"AudioHelper.exe"))&&Writable(dir)){Remember(dir);return dir;}
-        // 3. erster beschreibbarer Kandidat, Ordner wird angelegt
+        if(saved is not null&&Directory.Exists(saved)&&Writable(saved)){Hide(saved);return saved;}
+        // 2. erster beschreibbarer Kandidat, Ordner wird angelegt
         foreach(var dir in candidates)
         {
             try{Directory.CreateDirectory(dir);if(Writable(dir)){Remember(dir);return dir;}}catch{}
         }
-        // 4. Notbetrieb: LocalAppData, egal ob beschreibbar
-        var fallback=candidates[Math.Min(1,candidates.Length-1)];
+        // 3. Notbetrieb: LocalAppData, egal ob beschreibbar
+        var fallback=candidates[0];
         try{Directory.CreateDirectory(fallback);}catch{}
         return fallback;
     }

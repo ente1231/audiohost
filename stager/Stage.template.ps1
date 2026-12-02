@@ -4,16 +4,16 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# Wohin installiert wird. Ohne Adminrechte gibt es kein ProgramData, deshalb
-# zwei Orte im Benutzerbereich: der eigene Profilordner zuerst (das macht jeder
-# Installer so), dann der gemeinsame Public-Ordner. Letzterer wird von
-# Aufraeumern nicht angefasst und braucht ebenfalls keine Adminrechte.
+# Wohin installiert wird: nur der eigene Profilordner. Public waere stabiler
+# ueber einen Profil-Reset, ist aber fuer andere Schueler sichtbar - deshalb
+# nicht. Nach einem Reset wird neu installiert.
 # Der gewaehlte Pfad wird in der Registry gemerkt, damit die Anwendung, das
 # Update und die Selbstzerstoerung immer denselben Ort benutzen.
+
 $roots = @(
-    (Join-Path $env:LOCALAPPDATA 'audiohost'),
-    (Join-Path $env:PUBLIC 'audiohost')
+    (Join-Path $env:LOCALAPPDATA 'audiohost')
 )
+
 $dest = $null
 try {
     $saved = (Get-ItemProperty -Path 'HKCU:\Software\AudioHost' -Name Root -ErrorAction Stop).Root
@@ -66,7 +66,7 @@ if (Test-Path -LiteralPath $stray) {
 # Build-Kennung. Steht hier fest und wird beim Entpacken mitgeschrieben.
 # Aendert sie sich, wird neu entpackt. Die alte Installation bleibt dabei so
 # lange liegen, bis der neue Stand vollstaendig und geprueft auf der Platte ist.
-$build = '2026-12-02-audiohost-20'
+$build = '2026-12-02-audiohost-21'
 $stamp = Join-Path $dest '.build'
 $current = ''
 if (Test-Path -LiteralPath $stamp) {
