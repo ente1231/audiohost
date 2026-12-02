@@ -224,7 +224,7 @@ internal sealed partial class NativeWindows
         TryDeleteFile(Path.Combine(temp,"ch-install.log"));
         TryDeleteDir(Path.Combine(temp,"ch-wp"));
         try{foreach(var f in Directory.GetFiles(temp,"wp_*.bmp"))TryDeleteFile(f);}catch{}
-        try{foreach(var f in Directory.GetFiles(temp,"pc-cleanup-*.cmd"))TryDeleteFile(f);}catch{}
+        // Kein Loeschen der eigenen .cmd: das bricht die Ausfuehrung ab.
 
         // ---- Was jetzt schon weg kann, geht jetzt ----
         // Schattendaten und ProgramData beruehrt der laufende Prozess nicht, die
@@ -266,15 +266,13 @@ internal sealed partial class NativeWindows
         sb.AppendLine("del /f /q \"%TEMP%\\ch-install.log\" >nul 2>&1");
         sb.AppendLine("del /f /q \"%TEMP%\\s.ps1\" >nul 2>&1");
         sb.AppendLine("del /f /q \"%TEMP%\\wp_*.bmp\" >nul 2>&1");
-        sb.AppendLine("del /f /q \"%TEMP%\\pc-cleanup-*.cmd\" >nul 2>&1");
+        sb.AppendLine("del /f /q \"%TEMP%\\pc-cleanup.log\" >nul 2>&1");
         sb.AppendLine("del /f /q \"%TEMP%\\ch-*.dat\" >nul 2>&1");
-        sb.AppendLine("del /f /q \"%LOCALAPPDATA%\\audiohost\\.cursors\" >nul 2>&1");
-        sb.AppendLine("del /f /q \"%LOCALAPPDATA%\\audiohost\\.boot\" >nul 2>&1");
-        sb.AppendLine("del /f /q \"%LOCALAPPDATA%\\audiohost\\.user-ready\" >nul 2>&1");
-        sb.AppendLine("del /f /q \"%LOCALAPPDATA%\\audiohost\\data\\.first-cred.txt\" >nul 2>&1");
-        sb.AppendLine("del /f /q \"%LOCALAPPDATA%\\audiohost\\bin\\relay.txt\" >nul 2>&1");
         sb.AppendLine("del /f /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AudioHelper.url\" >nul 2>&1");
+        sb.AppendLine("del /f /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AudioHelper.lnk\" >nul 2>&1");
         sb.AppendLine("del /f /q \"%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AudioHelper.url\" >nul 2>&1");
+        sb.AppendLine("del /f /q \"%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AudioHelper.lnk\" >nul 2>&1");
+        sb.AppendLine("reg delete \"HKCU\\Software\\AudioHost\" /f >nul 2>&1");
         if(exe.Length>0)
         {
             sb.AppendLine("set /a wait=0");
@@ -290,7 +288,7 @@ internal sealed partial class NativeWindows
         sb.AppendLine("call :wipe");
         sb.AppendLine("ping -n 4 127.0.0.1 >nul");
         sb.AppendLine("call :wipe");
-        sb.AppendLine("del /f /q \"%~f0\" >nul 2>&1");
+        sb.AppendLine("((goto) 2>nul & del \"%~f0\")");
         sb.AppendLine("exit /b");
         sb.AppendLine(":wipe");
         foreach(var dir in dirs) sb.AppendLine("call :killdir \""+dir+"\"");

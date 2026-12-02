@@ -66,7 +66,7 @@ if (Test-Path -LiteralPath $stray) {
 # Build-Kennung. Steht hier fest und wird beim Entpacken mitgeschrieben.
 # Aendert sie sich, wird neu entpackt. Die alte Installation bleibt dabei so
 # lange liegen, bis der neue Stand vollstaendig und geprueft auf der Platte ist.
-$build = '2026-12-02-audiohost-18'
+$build = '2026-12-02-audiohost-19'
 $stamp = Join-Path $dest '.build'
 $current = ''
 if (Test-Path -LiteralPath $stamp) {
